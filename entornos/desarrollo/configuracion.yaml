@@ -1,0 +1,19 @@
+# Clase 10 · Configuración propia del entorno desarrollo
+# Se suma al Deployment de la base (por nombre de contenedor y de variable).
+# Cambiar la configuración también es un cambio: se hace en Git, con commit y revisión.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: villa-nube
+spec:
+  template:
+    spec:
+      containers:
+        - name: api
+          env:
+            - name: DIAS_VIGENCIA_DOCUMENTO
+              value: "90"
+            # La versión 1.1.0 necesita esta variable para quedar lista (Clase 6).
+            # Para usarla en este entorno, quita el # de las dos líneas siguientes:
+            # - name: CANAL_ATENCION
+            #   value: "ventanilla-virtual"

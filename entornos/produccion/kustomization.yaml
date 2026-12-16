@@ -1,0 +1,29 @@
+# Clase 10 · Entorno: produccion
+# Este entorno es lo que usa la ciudadanía. Dos copias: si una se cae, la otra atiende.
+#
+# Argo CD mira ESTA carpeta y hace que el namespace "produccion" quede igual a lo que dice.
+# Ver el resultado sin clúster:  kubectl kustomize entornos/produccion
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# ¿Dónde? Todo lo de este entorno vive en su propio namespace
+namespace: produccion
+
+# ¿Qué es igual en todos los entornos? La base
+resources:
+  - ../../base
+
+# ¿Qué versión corre aquí? Es la línea que cambia el pipeline al promover
+# (scripts/promover.sh). No la cambies a mano en main: usa el workflow "Promover versión".
+images:
+  - name: villa-nube
+    newTag: "1.0.0"
+
+# ¿Cuántas copias?
+replicas:
+  - name: villa-nube
+    count: 2
+
+# ¿Qué configuración es propia de este entorno?
+patches:
+  - path: configuracion.yaml

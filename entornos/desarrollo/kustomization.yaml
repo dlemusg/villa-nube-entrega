@@ -1,0 +1,29 @@
+# Clase 10 · Entorno: desarrollo
+# Este entorno es donde se prueba primero. Una sola copia: si falla, falla para el equipo, no para la ciudadanía.
+#
+# Argo CD mira ESTA carpeta y hace que el namespace "desarrollo" quede igual a lo que dice.
+# Ver el resultado sin clúster:  kubectl kustomize entornos/desarrollo
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# ¿Dónde? Todo lo de este entorno vive en su propio namespace
+namespace: desarrollo
+
+# ¿Qué es igual en todos los entornos? La base
+resources:
+  - ../../base
+
+# ¿Qué versión corre aquí? Es la línea que cambia el pipeline al promover
+# (scripts/promover.sh). No la cambies a mano en main: usa el workflow "Promover versión".
+images:
+  - name: villa-nube
+    newTag: "1.0.0"
+
+# ¿Cuántas copias?
+replicas:
+  - name: villa-nube
+    count: 1
+
+# ¿Qué configuración es propia de este entorno?
+patches:
+  - path: configuracion.yaml

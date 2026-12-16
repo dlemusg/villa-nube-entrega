@@ -1,0 +1,135 @@
+# Clase 10 · Promover una versión: desarrollo primero, producción con aprobación
+#
+# Este workflow NO toca el clúster. Solo cambia Git:
+#   1. validar     → ¿los dos entornos se pueden armar y son Kubernetes válido?
+#   2. desarrollo  → cambia la versión en entornos/desarrollo y hace commit
+#   3. produccion  → ESPERA a que una persona apruebe; luego cambia entornos/produccion
+# Argo CD, dentro del clúster, ve cada commit y deja el clúster igual a lo que dice Git.
+# Eso es GitOps: el pipeline decide QUÉ y QUIÉN; Argo CD se encarga de que así sea.
+#
+# Cómo se usa: pestaña Actions → "Promover versión" → Run workflow → escoge la versión.
+# La espera de producción la configuras una vez: Settings → Environments → produccion →
+# Required reviewers (guía de la Clase 10, ejercicio 3).
+
+name: Promover versión
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versión de Villa Nube que quieres promover"
+        required: true
+        type: choice
+        options: ["1.0.0", "1.1.0", "1.2.0", "2.0.0"]
+      motivo:
+        description: "¿Por qué? (queda en el commit)"
+        required: true
+        default: "Prueba de la Clase 10"
+
+# Dos promociones al tiempo se pisarían los commits: van en fila, una detrás de otra
+concurrency:
+  group: promover
+  cancel-in-progress: false
+
+# contents: write → hacer commit en main.  actions: read → leer quién aprobó
+permissions:
+  contents: write
+  actions: read
+
+env:
+  VERSION: ${{ inputs.version }}
+  MOTIVO: ${{ inputs.motivo }}
+
+jobs:
+  # JOB 1 · ¿Se pueden armar los dos entornos? Si no, nada se promueve.
+  validar:
+    name: Validar los entornos
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Instalar kubeconform
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/latest/download/kubeconform-linux-amd64.tar.gz | tar xz
+          sudo mv kubeconform /usr/local/bin/
+
+      - name: Armar y revisar desarrollo y produccion
+        run: |
+          for entorno in desarrollo produccion; do
+            echo "── $entorno"
+            kubectl kustomize "entornos/$entorno" | kubeconform -strict -summary -
+          done
+
+  # JOB 2 · Desarrollo: entra sin aprobación
+  desarrollo:
+    name: Promover a desarrollo
+    needs: validar
+    runs-on: ubuntu-latest
+    environment: desarrollo
+    steps:
+      # ref: main → la versión más nueva de main (no la del momento en que empezó el workflow)
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+
+      - name: Cambiar la versión de desarrollo
+        run: bash scripts/promover.sh desarrollo "$VERSION"
+
+      - name: Guardar el cambio en Git (Argo CD lo verá)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet; then
+            echo "desarrollo ya tenía $VERSION: no hay commit nuevo"
+            exit 0
+          fi
+          git add entornos/desarrollo/kustomization.yaml
+          git commit -m "Promover villa-nube $VERSION a desarrollo" \
+                     -m "Motivo: $MOTIVO" \
+                     -m "Pidió: ${{ github.actor }} · Ejecución: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          git push origin HEAD:main
+          echo "### desarrollo → $VERSION" >> "$GITHUB_STEP_SUMMARY"
+          echo "Commit \`$(git rev-parse --short HEAD)\`. Argo CD lo aplicará en el namespace desarrollo." >> "$GITHUB_STEP_SUMMARY"
+
+  # JOB 3 · Producción: se detiene hasta que alguien de la lista de revisores apruebe
+  produccion:
+    name: Promover a produccion
+    needs: desarrollo
+    runs-on: ubuntu-latest
+    environment: produccion
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+
+      - name: ¿Quién aprobó?
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          aprobo=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/approvals" \
+                     --jq '[.[] | select(.state=="approved") | .user.login] | join(", ")' 2>/dev/null || true)
+          comentario=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/approvals" \
+                     --jq '[.[] | select(.state=="approved") | .comment] | map(select(. != "")) | join(" / ")' 2>/dev/null || true)
+          echo "APROBO=${aprobo:-sin dato}" >> "$GITHUB_ENV"
+          echo "COMENTARIO=${comentario:-sin comentario}" >> "$GITHUB_ENV"
+          echo "Aprobó: ${aprobo:-sin dato} · Comentario: ${comentario:-sin comentario}"
+
+      - name: Cambiar la versión de produccion
+        run: bash scripts/promover.sh produccion "$VERSION"
+
+      - name: Guardar el cambio en Git (Argo CD lo verá)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet; then
+            echo "produccion ya tenía $VERSION: no hay commit nuevo"
+            exit 0
+          fi
+          git add entornos/produccion/kustomization.yaml
+          git commit -m "Promover villa-nube $VERSION a produccion" \
+                     -m "Motivo: $MOTIVO" \
+                     -m "Pidió: ${{ github.actor }} · Aprobó: $APROBO · Comentario: $COMENTARIO" \
+                     -m "Ejecución: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          git push origin HEAD:main
+          echo "### produccion → $VERSION" >> "$GITHUB_STEP_SUMMARY"
+          echo "Aprobó: $APROBO. Commit \`$(git rev-parse --short HEAD)\`." >> "$GITHUB_STEP_SUMMARY"

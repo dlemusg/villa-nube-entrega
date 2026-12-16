@@ -1,0 +1,78 @@
+# Clase 10 · La API de Villa Nube, igual para TODOS los entornos
+# Es el mismo Deployment de la Clase 6, con dos diferencias:
+#   - no tiene "replicas" ni versión definitiva: eso lo decide cada entorno (entornos/*/kustomization.yaml)
+#   - el Service es ClusterIP: para entrar desde tu computador usamos scripts/probar-entorno.sh
+#
+# No lo apliques con kubectl apply: hoy quien lo aplica es Argo CD, leyendo este repositorio.
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: villa-nube
+  labels:
+    app: villa-nube
+spec:
+  revisionHistoryLimit: 5
+  # ¿Cuánto espera a que una actualización avance antes de declararla fallida?
+  # Argo CD usa esta señal: si se vence, la aplicación pasa a "Degraded".
+  progressDeadlineSeconds: 90
+  minReadySeconds: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: villa-nube
+  template:
+    metadata:
+      labels:
+        app: villa-nube
+    spec:
+      containers:
+        - name: api
+          # La versión real la pone cada entorno con "images: newTag" (kustomize)
+          image: villa-nube:1.0.0
+          # Never: usa la imagen construida dentro de minikube (Clase 6)
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8080
+              name: http
+          envFrom:
+            - secretRef:
+                name: villa-nube-db
+          env:
+            - name: DB_HOST
+              value: villa-nube-db
+          readinessProbe:
+            httpGet:
+              path: /listo
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          livenessProbe:
+            httpGet:
+              path: /salud
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: villa-nube
+spec:
+  # ClusterIP: solo desde dentro del clúster. Hay dos entornos con el mismo nombre de
+  # Service (uno por namespace), así que no abrimos puertos fijos en el nodo.
+  selector:
+    app: villa-nube
+  ports:
+    - port: 80
+      targetPort: http

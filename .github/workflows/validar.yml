@@ -1,0 +1,45 @@
+# Clase 10 · Validar cada cambio a los entornos
+# Corre en cada push y en cada pull request que toque base/ o entornos/.
+# Es la integración continua de la Clase 4 aplicada a la configuración:
+# si un entorno no se puede armar, Argo CD tampoco podrá aplicarlo. Mejor saberlo aquí.
+
+name: Validar entornos
+
+on:
+  push:
+    paths: ["base/**", "entornos/**", "scripts/**", ".github/workflows/validar.yml"]
+  pull_request:
+    paths: ["base/**", "entornos/**", "scripts/**", ".github/workflows/validar.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  validar:
+    name: Armar y revisar los entornos
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Instalar kubeconform
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/latest/download/kubeconform-linux-amd64.tar.gz | tar xz
+          sudo mv kubeconform /usr/local/bin/
+
+      - name: Cada entorno se arma y es Kubernetes válido
+        run: |
+          for entorno in entornos/*/; do
+            echo "── $entorno"
+            kubectl kustomize "$entorno" | kubeconform -strict -summary -
+          done
+
+      - name: Qué versión queda en cada entorno
+        run: |
+          echo "| Entorno | Versión |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          for entorno in entornos/*/; do
+            nombre=$(basename "$entorno")
+            version=$(sed -n 's/^[[:space:]]*newTag:[[:space:]]*"\{0,1\}\([^"]*\)"\{0,1\}[[:space:]]*$/\1/p' "$entorno/kustomization.yaml")
+            echo "$nombre → $version"
+            echo "| $nombre | $version |" >> "$GITHUB_STEP_SUMMARY"
+          done

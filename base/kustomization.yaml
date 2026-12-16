@@ -1,0 +1,8 @@
+# Clase 10 · La base: lo que es IGUAL en todos los entornos
+# kustomize la combina con lo que cambia en cada entorno (entornos/desarrollo, entornos/produccion).
+# Para ver el resultado final sin clúster:  kubectl kustomize entornos/desarrollo
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - base-de-datos.yaml
+  - villa-nube.yaml
