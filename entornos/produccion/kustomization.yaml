@@ -17,7 +17,7 @@ resources:
 # (scripts/promover.sh). No la cambies a mano en main: usa el workflow "Promover versión".
 images:
   - name: villa-nube
-    newTag: "1.2.0"
+    newTag: "1.0.0"
 
 # ¿Cuántas copias?
 replicas:
